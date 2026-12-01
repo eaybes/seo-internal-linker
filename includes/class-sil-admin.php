@@ -445,7 +445,7 @@ class SIL_Admin {
 			'meta_query'     => array(
 				array(
 					'key'     => SIL_Linker::META_ACTIVE_PHRASES,
-					'value'   => '"' . $phrase_id . '"',
+					'value'   => 'i:' . $phrase_id . ';',
 					'compare' => 'LIKE',
 				),
 			),
