@@ -24,6 +24,7 @@ class SIL_Admin {
 		add_action( 'admin_post_sil_save_settings', array( $this, 'handle_save_settings' ) );
 		add_action( 'admin_post_sil_clear_tldr', array( $this, 'handle_clear_tldr' ) );
 		add_action( 'admin_post_sil_set_tldr_state', array( $this, 'handle_set_tldr_state' ) );
+		add_action( 'wp_ajax_sil_phrase_posts', array( $this, 'ajax_phrase_posts' ) );
 	}
 
 	public function add_menu() {
@@ -129,7 +130,13 @@ class SIL_Admin {
 							<tr>
 								<td><?php echo esc_html( $p->phrase ); ?></td>
 								<td><a href="<?php echo esc_url( $p->target_url ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( $p->target_url ); ?></a></td>
-								<td><?php echo esc_html( number_format_i18n( (int) $p->usage_count ) ); ?></td>
+								<td>
+							<?php if ( $p->usage_count > 0 ) : ?>
+								<a href="#" class="sil-usage-link" data-phrase-id="<?php echo esc_attr( $p->id ); ?>" data-phrase="<?php echo esc_attr( $p->phrase ); ?>"><?php echo esc_html( number_format_i18n( (int) $p->usage_count ) ); ?></a>
+							<?php else : ?>
+								0
+							<?php endif; ?>
+						</td>
 								<td>
 									<a href="<?php echo esc_url( add_query_arg( array( 'page' => 'sil-phrases', 'edit' => $p->id ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Edit', 'sil' ); ?></a>
 									|
@@ -228,6 +235,77 @@ class SIL_Admin {
 				</form>
 			<?php endif; ?>
 		</div>
+
+		<!-- ============================================================ -->
+		<!-- Phrase usage modal                                             -->
+		<!-- ============================================================ -->
+		<div id="sil-usage-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;align-items:center;justify-content:center;">
+			<div style="background:#fff;border-radius:6px;width:680px;max-width:90vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.3);">
+				<div style="padding:16px 20px;border-bottom:1px solid #ddd;display:flex;justify-content:space-between;align-items:center;">
+					<strong id="sil-modal-title" style="font-size:14px;"></strong>
+					<button id="sil-modal-close" style="background:none;border:none;cursor:pointer;font-size:20px;line-height:1;color:#666;">&times;</button>
+				</div>
+				<div id="sil-modal-body" style="padding:16px 20px;overflow-y:auto;flex:1;"></div>
+			</div>
+		</div>
+
+		<script>
+		(function(){
+			var modal   = document.getElementById('sil-usage-modal');
+			var title   = document.getElementById('sil-modal-title');
+			var body    = document.getElementById('sil-modal-body');
+			var nonce   = '<?php echo esc_js( wp_create_nonce( 'sil_phrase_posts' ) ); ?>';
+			var ajaxUrl = '<?php echo esc_js( admin_url( 'admin-ajax.php' ) ); ?>';
+
+			function openModal( phraseId, phrase ) {
+				title.textContent = '<?php echo esc_js( __( 'Posts containing:', 'sil' ) ); ?> "' + phrase + '"';
+				body.innerHTML = '<p style="color:#888;"><?php echo esc_js( __( 'Loading…', 'sil' ) ); ?></p>';
+				modal.style.display = 'flex';
+
+				var fd = new FormData();
+				fd.append( 'action',    'sil_phrase_posts' );
+				fd.append( 'phrase_id', phraseId );
+				fd.append( '_wpnonce',  nonce );
+
+				fetch( ajaxUrl, { method: 'POST', body: fd } )
+					.then( function(r){ return r.json(); } )
+					.then( function(data){
+						if ( ! data.success || ! data.data.length ) {
+							body.innerHTML = '<p style="color:#888;"><?php echo esc_js( __( 'No posts found.', 'sil' ) ); ?></p>';
+							return;
+						}
+						var html = '<table style="width:100%;border-collapse:collapse;">'
+							+ '<thead><tr>'
+							+ '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #ddd;"><?php echo esc_js( __( 'Post / Page', 'sil' ) ); ?></th>'
+							+ '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #ddd;color:#888;font-weight:normal;"><?php echo esc_js( __( 'Path', 'sil' ) ); ?></th>'
+							+ '<th style="width:60px;padding:6px 10px;border-bottom:2px solid #ddd;"></th>'
+							+ '</tr></thead><tbody>';
+						data.data.forEach( function(p, i) {
+							html += '<tr style="background:' + (i % 2 ? '#f9f9f9' : '#fff') + ';">'
+								+ '<td style="padding:7px 10px;">' + p.title + '</td>'
+								+ '<td style="padding:7px 10px;color:#888;font-size:12px;">' + p.path + '</td>'
+								+ '<td style="padding:7px 10px;text-align:center;">'
+								+ '<a href="' + p.url + '" target="_blank" title="<?php echo esc_js( __( 'View', 'sil' ) ); ?>" style="text-decoration:none;">&#128279;</a>'
+								+ '</td>'
+								+ '</tr>';
+						});
+						html += '</tbody></table>';
+						body.innerHTML = html;
+					} )
+					.catch( function(){ body.innerHTML = '<p style="color:#c00;"><?php echo esc_js( __( 'Error loading data.', 'sil' ) ); ?></p>'; } );
+			}
+
+			document.querySelectorAll('.sil-usage-link').forEach( function(a) {
+				a.addEventListener('click', function(e){
+					e.preventDefault();
+					openModal( this.dataset.phraseId, this.dataset.phrase );
+				});
+			});
+
+			document.getElementById('sil-modal-close').addEventListener('click', function(){ modal.style.display = 'none'; });
+			modal.addEventListener('click', function(e){ if ( e.target === modal ) modal.style.display = 'none'; });
+		})();
+		</script>
 		<?php
 	}
 
@@ -343,5 +421,61 @@ class SIL_Admin {
 		// Return to the post edit screen if possible, otherwise the plugin page.
 		wp_safe_redirect( add_query_arg( 'tldr_cleared', '1', $redirect ) );
 		exit;
+	}
+
+	/**
+	 * Returns the list of posts/pages that currently have a given phrase linked.
+	 */
+	public function ajax_phrase_posts() {
+		check_ajax_referer( 'sil_phrase_posts' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( 'forbidden', 403 );
+		}
+
+		$phrase_id = isset( $_POST['phrase_id'] ) ? absint( $_POST['phrase_id'] ) : 0;
+		if ( ! $phrase_id ) {
+			wp_send_json_error( 'missing phrase_id' );
+		}
+
+		// Find all posts/pages whose _sil_active_phrases meta contains this phrase ID.
+		$posts = get_posts( array(
+			'post_type'      => array( 'post', 'page' ),
+			'post_status'    => 'publish',
+			'posts_per_page' => 200,
+			'meta_query'     => array(
+				array(
+					'key'     => SIL_Linker::META_ACTIVE_PHRASES,
+					'value'   => '"' . $phrase_id . '"',
+					'compare' => 'LIKE',
+				),
+			),
+		) );
+
+		$results = array();
+		foreach ( $posts as $post ) {
+			// Build breadcrumb path.
+			$path  = '';
+			if ( 'page' === $post->post_type ) {
+				$ancestors = array_reverse( get_post_ancestors( $post ) );
+				$parts     = array();
+				foreach ( $ancestors as $anc_id ) {
+					$parts[] = get_the_title( $anc_id );
+				}
+				$parts[] = $post->post_title;
+				$path    = implode( ' › ', $parts );
+			} else {
+				$path = __( 'Posts', 'sil' ) . ' › ' . $post->post_title;
+			}
+
+			$results[] = array(
+				'title' => esc_html( $post->post_title ),
+				'path'  => esc_html( $path ),
+				'url'   => esc_url( get_permalink( $post ) ),
+			);
+		}
+
+		usort( $results, function( $a, $b ) { return strcmp( $a['path'], $b['path'] ); } );
+
+		wp_send_json_success( $results );
 	}
 }
